@@ -11,7 +11,6 @@ import (
 
 	"github.com/balajz/pgxcli/internal/perrors"
 	"github.com/balajz/pgxcli/pgxspecial"
-	compDB "github.com/balajz/pgxls/pkg/database"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -116,13 +115,6 @@ func (c *Client) ChangeDatabase(ctx context.Context, dbName string) error {
 	return nil
 }
 
-func (c *Client) Cancel(ctx context.Context) error {
-	if !c.IsConnected() {
-		return ErrConnectionNotEstablished
-	}
-	return c.executor.cancel(ctx)
-}
-
 // ParsePrompt resolves prompt placeholders using current connection metadata.
 func (c *Client) ParsePrompt(str string) string {
 	var user, host, shortHost, db, port string
@@ -212,21 +204,6 @@ func (c *Client) Ping(ctx context.Context) error {
 		return fmt.Errorf("not connected to any database")
 	}
 	return c.executor.ping(ctx)
-}
-
-// Cache populates the completion worker's cache
-// to provide context aware completions.
-func (c *Client) Cache(worker *compDB.Worker) error {
-	if c.executor == nil {
-		return fmt.Errorf("not connected to any database")
-	}
-
-	repo := compDB.NewPostgreSQLDBRepository(c.executor.conn)
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	return worker.ReCache(ctx, repo)
 }
 
 // Close closes the current database connection if one exists.

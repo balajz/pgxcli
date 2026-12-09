@@ -152,7 +152,7 @@ go run ./cmd/pgxcli --host localhost --port 5432 --user postgres --dbname postgr
 
 Add the definition and handler in `internal/commands/catalog_commands.go`. The definition supplies dispatch, `\?`, and Tab completion. Put system catalog queries in `internal/pgcatalog` and return ordered text or table sections from the handler. The application renders them with the configured table style and sends the output through the pager when needed.
 
-Exercise database-dependent behavior through command dispatch in `internal/app/commands_integration_test.go`. Run `go test -tags=integration ./internal/app` with Docker, or set `PGXCLI_TEST_DSN` to a disposable PostgreSQL database with `hstore` available.
+Exercise database-dependent behavior through command dispatch in `internal/app/commands_integration_test.go`. Run `go test -tags=integration ./internal/app` with Docker, or set `PGXCLI_TEST_DSN` to a disposable PostgreSQL database with `hstore` available and permission to create a test database.
 
 ## Style Guide
 

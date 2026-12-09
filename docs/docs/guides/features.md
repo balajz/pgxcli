@@ -25,6 +25,8 @@ pgxcli automatically detects your terminal's color depth — TrueColor, 256-colo
 
 pgxcli provides context-aware autocompletion for SQL queries. It automatically suggests SQL keywords, table names, and column names based on your current input. It also supports autocompletion for meta commands. Press `Tab` to cycle through suggestions.
 
+Schema suggestions load in the background on a short-lived PostgreSQL connection when you connect or switch databases. Keyword and meta-command completion are available while schema metadata loads. Temporary tables and other connection-local metadata belong to the foreground session.
+
 ![pgxcli autocompletion in action](/img/completion.gif)
 
 ---
@@ -45,6 +47,7 @@ pgxcli provides a modern and responsive user interface, including:
 - **Issue Reporting:** A clickable link in the status bar to easily report issues on GitHub.
 - **Text Clamping:** Long query inputs are elegantly clamped to prevent rendering issues in your terminal.
 - **Clear Input:** Press `ESC` twice to quickly clear your current input.
-- **Quick Exit:** Press `Ctrl+C` twice to safely exit the application.
+- Press `Ctrl+C` during execution to cancel the current submission. The prompt returns after execution stops, and remaining statements in that submission are skipped.
+- At an idle prompt, press `Ctrl+C` twice to exit.
 
 ---
