@@ -117,7 +117,7 @@ func TestCompleteMetaCommandWithoutArgumentCompleter(t *testing.T) {
 
 func completeMetaAtEnd(t *testing.T, input string) (bubbline.Completions, bool) {
 	t.Helper()
-	catalog, err := newCommandCatalog()
+	catalog, err := newCommandCatalog(nil)
 	require.NoError(t, err)
 	return completeMetaCommand(
 		catalog,

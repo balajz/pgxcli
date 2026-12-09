@@ -46,7 +46,7 @@ type pgxCLI struct {
 }
 
 func New(cfg *config.Config, printer cliio.Printer, logger *slog.Logger, client *database.Client, version string) (Application, error) {
-	catalog, err := newCommandCatalog()
+	catalog, err := newCommandCatalog(client)
 	if err != nil {
 		return nil, err
 	}
