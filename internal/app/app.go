@@ -9,7 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"strings"
-	"time"
+	"sync"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -19,7 +19,6 @@ import (
 	"github.com/balajz/pgxcli/internal/config"
 	"github.com/balajz/pgxcli/internal/database"
 	"github.com/balajz/pgxcli/internal/perrors"
-	compDB "github.com/balajz/pgxls/pkg/database"
 )
 
 // Application defines the interface for the main application logic.
@@ -33,14 +32,14 @@ type Application interface {
 
 // pgxCLI is the main implementation of the Application interface.
 type pgxCLI struct {
-	model      *ui.Model
-	program    *tea.Program
-	Printer    cliio.Printer
-	config     *config.Config
-	logger     *slog.Logger
-	client     *database.Client
-	compWorker *compDB.Worker
-	commands   *commands.Catalog
+	model       *ui.Model
+	program     *tea.Program
+	Printer     cliio.Printer
+	config      *config.Config
+	logger      *slog.Logger
+	client      *database.Client
+	completions completionCache
+	commands    *commands.Catalog
 
 	version string
 }
@@ -50,17 +49,13 @@ func New(cfg *config.Config, printer cliio.Printer, logger *slog.Logger, client 
 	if err != nil {
 		return nil, err
 	}
-	compWorker := compDB.NewWorker()
-	compWorker.Start()
-
 	return &pgxCLI{
-		config:     cfg,
-		logger:     logger,
-		Printer:    printer,
-		client:     client,
-		version:    version,
-		compWorker: compWorker,
-		commands:   catalog,
+		config:   cfg,
+		logger:   logger,
+		Printer:  printer,
+		client:   client,
+		version:  version,
+		commands: catalog,
 	}, nil
 }
 
@@ -68,6 +63,9 @@ func (p *pgxCLI) execute(ctx context.Context, query string) tea.Cmd {
 	p.logger.Debug("received command", "command_length", len(query))
 
 	return func() tea.Msg {
+		if err := ctx.Err(); err != nil {
+			return p.commandError(err)
+		}
 		if strings.HasPrefix(query, "\\") {
 			return p.executeMeta(ctx, query)
 		}
@@ -78,8 +76,27 @@ func (p *pgxCLI) execute(ctx context.Context, query string) tea.Cmd {
 
 func (p *pgxCLI) Start(ctx context.Context) error {
 	p.printBanner(p.version)
-	executeFunc := func(query string) tea.Cmd {
-		return p.execute(ctx, query)
+	ctx, stop := context.WithCancel(ctx)
+	var foreground sync.Mutex
+	defer func() {
+		stop()
+		// Bubble Tea can exit while a command is still returning its rows.
+		// Wait before the CLI closes the foreground database connection.
+		foreground.Lock()
+		defer foreground.Unlock()
+		p.completions.stop()
+	}()
+	executeFunc := func(query string) (tea.Cmd, context.CancelFunc) {
+		commandCtx, interrupt := context.WithCancel(ctx)
+		return func() tea.Msg {
+			defer interrupt()
+			foreground.Lock()
+			defer foreground.Unlock()
+			if ctx.Err() != nil {
+				return nil
+			}
+			return p.execute(commandCtx, query)()
+		}, interrupt
 	}
 
 	initialPrefix := p.client.ParsePrompt(p.config.Main.Prompt)
@@ -89,7 +106,6 @@ func (p *pgxCLI) Start(ctx context.Context) error {
 		string(p.config.Main.Style),
 		p.version,
 		executeFunc,
-		p.Cancel,
 		p.getCompletions(),
 	)
 	if err != nil {
@@ -99,6 +115,7 @@ func (p *pgxCLI) Start(ctx context.Context) error {
 	p.model = m
 	p.program = tea.NewProgram(p.model, tea.WithContext(ctx))
 
+	p.refreshCompletions()
 	if _, err := p.program.Run(); err != nil {
 		return perrors.Wrap(
 			err,
@@ -109,22 +126,13 @@ func (p *pgxCLI) Start(ctx context.Context) error {
 	return nil
 }
 
-func (p *pgxCLI) Cancel(ctx context.Context) error {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-
-	return p.client.Cancel(ctx)
-}
-
 func (p *pgxCLI) printBanner(version string) {
 	lipgloss.Fprint(os.Stdout, ui.Banner(version)+"\n")
 }
 
 func (p *pgxCLI) nextPrompt() tea.Cmd {
-	return func() tea.Msg {
-		prefix := p.client.ParsePrompt(p.config.Main.Prompt)
-		return ui.ReadyMsg{Prefix: prefix}
-	}
+	prefix := p.client.ParsePrompt(p.config.Main.Prompt)
+	return func() tea.Msg { return ui.ReadyMsg{Prefix: prefix} }
 }
 
 func (p *pgxCLI) withPrompt(cmds ...tea.Cmd) tea.Cmd {
@@ -152,10 +160,6 @@ func (p *pgxCLI) printError(err error) tea.Cmd {
 
 func (p *pgxCLI) Close() error {
 	p.logger.Info("closing application and saving history")
-	if p.compWorker != nil {
-		p.compWorker.Stop()
-	}
-
 	if p.model != nil {
 		return p.model.Close()
 	}

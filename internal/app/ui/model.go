@@ -49,9 +49,7 @@ type ConfirmQuitMsg struct{}
 // seq if the second key was not pressed on time.
 type seqTimeoutMsg struct{ seq int }
 
-type cancel func(ctx context.Context) error
-
-type execute func(query string) tea.Cmd
+type execute func(query string) (tea.Cmd, context.CancelFunc)
 
 type Model struct {
 	input         components.InputModel
@@ -70,13 +68,13 @@ type Model struct {
 	styles Styles
 
 	// execute executes a query passed and return as ExecCmdMsg + ReadyMsg.
-	execute execute
-	cancel  cancel
+	execute   execute
+	interrupt context.CancelFunc
 
 	dump *os.File
 }
 
-func New(initialPrefix string, historyFile string, style string, version string, executeFunc execute, cancelFunc cancel, autocompleter editline.AutoCompleteFn) (*Model, error) {
+func New(initialPrefix string, historyFile string, style string, version string, executeFunc execute, autocompleter editline.AutoCompleteFn) (*Model, error) {
 	inputModel, err := components.NewInputModel(initialPrefix, historyFile, style, autocompleter)
 	if err != nil {
 		return nil, err
@@ -110,7 +108,6 @@ func New(initialPrefix string, historyFile string, style string, version string,
 		keys:        DefaultKeyMap(),
 		styles:      styles,
 		execute:     executeFunc,
-		cancel:      cancelFunc,
 		dump:        dump,
 		highlighter: postgresHighlighter(style),
 	}, nil
@@ -156,6 +153,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 
 	case ReadyMsg:
+		m.interrupt = nil
 		m.invalidatePendingSequence()
 		m.state = StateInput
 		m.isSpinning = false
@@ -204,15 +202,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if key.Matches(msg, m.keys.Interrupt) {
 			if m.state == StateExecuting {
-				m.invalidatePendingSequence()
-				m.state = StateInput
-				cancelFn := m.cancel
-				return m, func() tea.Msg {
-					if err := cancelFn(context.Background()); err != nil {
-						return ExecCmdMsg{Cmd: PrintErrCmd(err, m.styles.ErrorOutput)}
-					}
-					return nil
+				if m.interrupt != nil {
+					m.interrupt()
 				}
+				return m, nil
 			}
 			if m.state == StatePendingQuit {
 				m.cancelPendingSequence()
@@ -274,12 +267,7 @@ func (m *Model) handleInput() (tea.Model, tea.Cmd) {
 
 	if trimmed == "" {
 		m.input.Reset()
-		return m, tea.Sequence(
-			m.printUserInput(m.styles.UserInput.Render(m.input.Prompt()), ""),
-			func() tea.Msg {
-				return ReadyMsg{Prefix: m.input.Prompt()}
-			},
-		)
+		return m, m.printUserInput(m.styles.UserInput.Render(m.input.Prompt()), "")
 	}
 
 	m.prevUserInput = input
@@ -288,14 +276,17 @@ func (m *Model) handleInput() (tea.Model, tea.Cmd) {
 	m.input.AddHistoryEntry(input)
 	m.input.Reset()
 
+	cmd, interrupt := m.execute(trimmed)
+	m.interrupt = interrupt
 	return m, tea.Sequence(
 		m.printUserInput(m.styles.UserInput.Render(m.input.Prompt()), input),
 		m.spinner.Tick(),
-		m.execute(trimmed),
+		cmd,
 	)
 }
 
 func (m *Model) printUserInput(prefix, input string) tea.Cmd {
+	width := m.width
 	return func() tea.Msg {
 		var highlightedInput string
 		if input != "" {
@@ -311,7 +302,7 @@ func (m *Model) printUserInput(prefix, input string) tea.Cmd {
 		}
 
 		// used to separate previous user input from the current one with half straight line.
-		line := strings.Repeat("─", m.width/2)
+		line := strings.Repeat("─", width/2)
 
 		userContent := lipgloss.JoinHorizontal(lipgloss.Left, prefix, highlightedInput)
 		userContent = lipgloss.JoinVertical(lipgloss.Top, m.styles.UserInputSepartor.Render(line), userContent)

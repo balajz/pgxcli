@@ -21,6 +21,10 @@ func (p *pgxCLI) runQuery(ctx context.Context, query string) tea.Msg {
 
 StatementsLoop:
 	for _, stmt := range stmts {
+		if err := ctx.Err(); err != nil {
+			cmds = append(cmds, p.printError(err))
+			break
+		}
 		p.logger.Debug("parsed statement", "statement", stmt)
 		if stmt == "" || stmt == ";" {
 			continue
@@ -32,7 +36,7 @@ StatementsLoop:
 		if err != nil {
 			p.logger.Error("query execution failed", "error", err)
 			cmds = append(cmds, p.printError(err))
-			if p.config.Main.OnError == config.OnErrorStop {
+			if ctx.Err() != nil || p.config.Main.OnError == config.OnErrorStop {
 				break StatementsLoop
 			}
 			continue
@@ -41,7 +45,7 @@ StatementsLoop:
 		if err != nil {
 			p.logger.Error("error handling query result", "error", err)
 			cmds = append(cmds, p.printError(err))
-			if p.config.Main.OnError == config.OnErrorStop {
+			if ctx.Err() != nil || p.config.Main.OnError == config.OnErrorStop {
 				break StatementsLoop
 			}
 			continue

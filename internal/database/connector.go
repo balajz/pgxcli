@@ -7,6 +7,8 @@ import (
 
 	"github.com/balajz/pgxcli/internal/perrors"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgconn/ctxwatch"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
@@ -63,16 +65,23 @@ func NewPGConnectorFromFields(host, database, user, password string, port uint16
 
 // Connect opens a new pgx connection using the connector configuration.
 func (c *pgConnector) Connect(ctx context.Context) (*pgx.Conn, error) {
-	c.cfg.DefaultQueryExecMode = pgx.QueryExecModeExec
+	cfg := c.cfg.Copy()
+	cfg.DefaultQueryExecMode = pgx.QueryExecModeExec
+	// Cancel the server query before falling back to a socket deadline.
+	cfg.BuildContextWatcherHandler = func(conn *pgconn.PgConn) ctxwatch.Handler {
+		return &pgconn.CancelRequestContextWatcherHandler{
+			Conn: conn, DeadlineDelay: 5 * time.Second,
+		}
+	}
 
 	dialer := &net.Dialer{}
 	dialer.Timeout = 5 * time.Second
 	if c.cfg.ConnectTimeout > 0 {
 		dialer.Timeout = c.cfg.ConnectTimeout
 	}
-	c.cfg.DialFunc = dialer.DialContext
+	cfg.DialFunc = dialer.DialContext
 
-	conn, err := pgx.ConnectConfig(ctx, c.cfg)
+	conn, err := pgx.ConnectConfig(ctx, cfg)
 	if err != nil {
 		return nil, perrors.Wrap(
 			err,

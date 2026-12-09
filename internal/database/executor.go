@@ -145,13 +145,6 @@ func (e *executor) executeSpecial(ctx context.Context, cmd string) (pgxspecial.S
 	return normalizedRows, ok, nil
 }
 
-func (e *executor) cancel(ctx context.Context) error {
-	if e.conn == nil || e.conn.IsClosed() {
-		return ErrConnectionNotEstablished
-	}
-	return e.conn.PgConn().CancelRequest(ctx)
-}
-
 func (e *executor) close(ctx context.Context) error {
 	if e.conn != nil && !e.conn.IsClosed() {
 		return e.conn.Close(ctx)

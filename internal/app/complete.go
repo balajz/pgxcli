@@ -17,17 +17,6 @@ const maxCompletions = 8
 
 //nolint:gocyclo
 func (p *pgxCLI) getCompletions() bubbline.AutoCompleteFn {
-	go func() {
-		err := p.client.Cache(p.compWorker)
-		if err != nil {
-			p.logger.Error("error caching database schema for completions", "error", err)
-			p.logger.Debug("continuing with keyword completions")
-		}
-		p.logger.Debug("completion cache is ready")
-	}()
-
-	compEngine := engine.NewCompleter(p.compWorker.Cache())
-
 	return func(v [][]rune, line, col int) (msg string, comps bubbline.Completions) {
 		if comps, handled := completeMetaCommand(p.commands, v, line, col, maxCompletions); handled {
 			return "", comps
@@ -36,7 +25,7 @@ func (p *pgxCLI) getCompletions() bubbline.AutoCompleteFn {
 		sql, _ := computil.Flatten(v, line, col)
 		word, wstart, wend := computil.FindWord(v, line, col)
 
-		compEngine.DBCache = p.compWorker.Cache()
+		compEngine := engine.NewCompleter(p.completions.current())
 
 		items, err := compEngine.Complete(sql, line, col, true)
 		if err != nil || len(items) == 0 {

@@ -38,21 +38,21 @@ func (p *pgxCLI) handleSpecialCommand(ctx context.Context, res pgxspecial.Specia
 
 	case database.ChangeDbAction:
 		if msg.Name != "" {
-			if err := client.ChangeDatabase(ctx, msg.Name); err != nil {
+			oldDatabase := client.GetDatabase()
+			err := client.ChangeDatabase(ctx, msg.Name)
+			if err != nil {
+				if client.GetDatabase() != oldDatabase {
+					p.refreshCompletions()
+				}
 				return p.withPrompt(p.printError(err))
 			}
 		}
+		p.refreshCompletions()
 		out := fmt.Sprintf(
 			"You are now connected to database %q as user %q\n",
 			client.GetDatabase(),
 			client.GetUser(),
 		)
-
-		go func() {
-			if err := p.client.Cache(p.compWorker); err != nil {
-				p.logger.Error("failed to refresh database cache for completion", "error", err)
-			}
-		}()
 
 		return p.withPrompt(p.printViaPager(out + timingInfo))
 
