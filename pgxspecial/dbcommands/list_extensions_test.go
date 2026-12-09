@@ -10,6 +10,7 @@ import (
 	"github.com/balajz/pgxcli/pgxspecial/dbcommands"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestListExtensions(t *testing.T) {
@@ -91,22 +92,13 @@ func TestListExtensionsWithPattern(t *testing.T) {
 func TestListExtensionsVerbose(t *testing.T) {
 	db := connectTestDB(t)
 	defer db.(*pgxpool.Pool).Close()
-	pattern := ""
-	verbose := true
 
-	res, err := dbcommands.ListExtensions(context.Background(), db, pattern, verbose)
-	if err != nil {
-		t.Fatalf("ListExtensions failed: %v", err)
-	}
-	_, isExt := res.(pgxspecial.ExtensionVerboseListResult)
-	if !isExt {
-		t.Fatalf("Expected ExtensionVerboseListResult, got %T", res)
-	}
+	res, matched, err := pgxspecial.ExecuteSpecialCommand(t.Context(), db, "\\dx+")
+	require.NoError(t, err)
+	require.True(t, matched)
 
 	result, ok := res.(pgxspecial.ExtensionVerboseListResult)
-	if !ok {
-		t.Fatalf("Expected ExtensionVerboseListResult, got %T", res)
-	}
+	require.True(t, ok, "expected ExtensionVerboseListResult, got %T", res)
 
 	assert.Greater(t, len(result.Results), 0, "Expected at least one extension")
 	found := false

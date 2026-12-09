@@ -4,14 +4,20 @@ on:
     paths:
       - 'go.mod'
       - 'go.sum'
+      - 'main.go'
       - 'internal/**'
       - 'cmd/**'
+      - 'pgxspecial/**'
+      - '.github/workflows/coverage.yml'
   pull_request:
     paths:
       - 'go.mod'
       - 'go.sum'
+      - 'main.go'
       - 'internal/**'
       - 'cmd/**'
+      - 'pgxspecial/**'
+      - '.github/workflows/coverage.yml'
   workflow_dispatch:
 
 jobs:
