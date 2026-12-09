@@ -5,75 +5,10 @@ import (
 	"path/filepath"
 	"testing"
 
-	tea "charm.land/bubbletea/v2"
+	"github.com/balajz/pgxcli/internal/app/ui"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
-
-func TestRunLocalMatchesClearExactly(t *testing.T) {
-	t.Parallel()
-
-	testCases := []struct {
-		name  string
-		query string
-		match bool
-	}{
-		{name: "backslash clear", query: `\clear`, match: true},
-		{name: "forward slash clear", query: `/clear`, match: false},
-		{name: "uppercase", query: `\CLEAR`, match: false},
-		{name: "leading whitespace", query: ` \clear`, match: false},
-		{name: "trailing whitespace", query: `\clear `, match: false},
-		{name: "argument", query: `\clear now`, match: false},
-		{name: "connect short form", query: `\c database`, match: false},
-		{name: "connect long form", query: `\connect database`, match: false},
-		{name: "empty", query: "", match: false},
-	}
-
-	cli := &pgxCLI{}
-	for _, testCase := range testCases {
-		t.Run(testCase.name, func(t *testing.T) {
-			t.Parallel()
-
-			cmd, matched := cli.runLocal(testCase.query)
-			assert.Equal(t, testCase.match, matched)
-			if testCase.match {
-				require.NotNil(t, cmd)
-				assert.Equal(t, tea.ClearScreen(), cmd())
-				return
-			}
-			assert.Nil(t, cmd)
-		})
-	}
-}
-
-func TestSplitLocalCommand(t *testing.T) {
-	t.Parallel()
-
-	testCases := []struct {
-		name          string
-		query         string
-		wantCommand   string
-		wantArguments string
-		wantSeparator bool
-	}{
-		{name: "command only", query: `\cd`, wantCommand: `\cd`},
-		{name: "space separator", query: `\cd migrations`, wantCommand: `\cd`, wantArguments: "migrations", wantSeparator: true},
-		{name: "tab separator", query: "\\cd\t../sql", wantCommand: `\cd`, wantArguments: "../sql", wantSeparator: true},
-		{name: "empty argument", query: `\cd   `, wantCommand: `\cd`, wantSeparator: true},
-		{name: "leading whitespace", query: ` \cd migrations`, wantArguments: `\cd migrations`, wantSeparator: true},
-	}
-
-	for _, testCase := range testCases {
-		t.Run(testCase.name, func(t *testing.T) {
-			t.Parallel()
-
-			command, arguments, separator := splitLocalCommand(testCase.query)
-			assert.Equal(t, testCase.wantCommand, command)
-			assert.Equal(t, testCase.wantArguments, arguments)
-			assert.Equal(t, testCase.wantSeparator, separator)
-		})
-	}
-}
 
 func TestParseDirectoryArgument(t *testing.T) {
 	t.Parallel()
@@ -130,9 +65,8 @@ func TestChangeWorkingDirectory(t *testing.T) {
 
 	t.Run("local command dispatch", func(t *testing.T) {
 		require.NoError(t, os.Chdir(root))
-		cmd, matched := (&pgxCLI{}).runLocal(`\cd "` + quotedTarget + `"`)
-		assert.True(t, matched)
-		assert.Nil(t, cmd)
+		msg := newTestCLI(t).execute(t.Context(), `\cd "`+quotedTarget+`"`)()
+		assert.IsType(t, ui.ReadyMsg{}, msg)
 		assertWorkingDirectory(t, quotedTarget)
 	})
 

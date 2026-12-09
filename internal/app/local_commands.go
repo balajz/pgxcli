@@ -7,53 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"unicode"
-
-	tea "charm.land/bubbletea/v2"
 )
-
-type localCommand struct {
-	acceptsArguments bool
-	handler          func(*pgxCLI, string) (tea.Cmd, error)
-}
-
-var localCommands = map[string]localCommand{
-	"\\clear": {
-		handler: func(_ *pgxCLI, _ string) (tea.Cmd, error) {
-			return tea.ClearScreen, nil
-		},
-	},
-	"\\cd": {
-		acceptsArguments: true,
-		handler: func(_ *pgxCLI, arguments string) (tea.Cmd, error) {
-			return nil, changeWorkingDirectory(arguments)
-		},
-	},
-}
-
-func (p *pgxCLI) runLocal(query string) (tea.Cmd, bool) {
-	commandName, arguments, hasSeparator := splitLocalCommand(query)
-	command, ok := localCommands[commandName]
-	// A separator means arguments were supplied; \clear remains an exact match.
-	if !ok || hasSeparator && !command.acceptsArguments {
-		return nil, false
-	}
-
-	cmd, err := command.handler(p, arguments)
-	if err != nil {
-		return p.printError(fmt.Errorf("%s: %w", commandName, err)), true
-	}
-
-	return cmd, true
-}
-
-func splitLocalCommand(query string) (command, arguments string, hasSeparator bool) {
-	separator := strings.IndexFunc(query, unicode.IsSpace)
-	if separator == -1 {
-		return query, "", false
-	}
-
-	return query[:separator], strings.TrimSpace(query[separator:]), true
-}
 
 func parseDirectoryArgument(raw string) (string, error) {
 	raw = strings.TrimSpace(raw)

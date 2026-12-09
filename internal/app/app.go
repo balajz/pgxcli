@@ -8,12 +8,14 @@ import (
 	"context"
 	"log/slog"
 	"os"
+	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/balajz/pgxcli/internal/app/ui"
 	"github.com/balajz/pgxcli/internal/cliio"
+	"github.com/balajz/pgxcli/internal/commands"
 	"github.com/balajz/pgxcli/internal/config"
 	"github.com/balajz/pgxcli/internal/database"
 	"github.com/balajz/pgxcli/internal/perrors"
@@ -38,11 +40,16 @@ type pgxCLI struct {
 	logger     *slog.Logger
 	client     *database.Client
 	compWorker *compDB.Worker
+	commands   *commands.Catalog
 
 	version string
 }
 
 func New(cfg *config.Config, printer cliio.Printer, logger *slog.Logger, client *database.Client, version string) (Application, error) {
+	catalog, err := newCommandCatalog()
+	if err != nil {
+		return nil, err
+	}
 	compWorker := compDB.NewWorker()
 	compWorker.Start()
 
@@ -53,20 +60,16 @@ func New(cfg *config.Config, printer cliio.Printer, logger *slog.Logger, client 
 		client:     client,
 		version:    version,
 		compWorker: compWorker,
+		commands:   catalog,
 	}, nil
 }
 
 func (p *pgxCLI) execute(ctx context.Context, query string) tea.Cmd {
 	p.logger.Debug("received command", "command_length", len(query))
 
-	if cmd, ok := p.runLocal(query); ok {
-		p.logger.Debug("executing builtin command", "command", query)
-		return p.withPrompt(cmd)
-	}
-
 	return func() tea.Msg {
-		if msg, ok := p.runMeta(ctx, query); ok {
-			return msg
+		if strings.HasPrefix(query, "\\") {
+			return p.executeMeta(ctx, query)
 		}
 
 		return p.runQuery(ctx, query)

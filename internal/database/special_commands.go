@@ -15,17 +15,6 @@ func init() {
 
 func registerSpecialCommands() {
 	pgxspecial.RegisterCommand(pgxspecial.SpecialCommandRegistry{
-		Cmd:         "\\q",
-		Alias:       []string{"\\quit", "\\exit"},
-		Syntax:      "\\q",
-		Description: "Quit Pgxcli",
-		Handler: func(_ context.Context, _ database.Queryer, _ string, _ bool) (pgxspecial.SpecialCommandResult, error) {
-			return ExitAction{}, nil
-		},
-		CaseSensitive: false,
-	})
-
-	pgxspecial.RegisterCommand(pgxspecial.SpecialCommandRegistry{
 		Cmd:         "\\c",
 		Syntax:      "\\c database_name",
 		Description: "Change a new database",
@@ -46,9 +35,6 @@ func registerSpecialCommands() {
 		CaseSensitive: false,
 	})
 }
-
-// ExitAction indicates that the REPL should terminate.
-type ExitAction struct{}
 
 // ChangeDbAction carries target database name for \c / \connect commands.
 type ChangeDbAction struct {
