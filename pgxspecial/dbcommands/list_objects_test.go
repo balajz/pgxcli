@@ -6,9 +6,11 @@ import (
 	"context"
 	"testing"
 
+	"github.com/balajz/pgxcli/pgxspecial"
 	"github.com/balajz/pgxcli/pgxspecial/dbcommands"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestListObjects(t *testing.T) {
@@ -24,15 +26,9 @@ func TestListObjects(t *testing.T) {
 	}
 	defer db.Exec(ctx, "DROP TABLE IF EXISTS test_list_objects")
 
-	pattern := "test_list_*"
-	verbose := false
-	// "r" for ordinary table
-	relkinds := []string{"r"}
-
-	res, err := dbcommands.ListObjects(ctx, db, pattern, verbose, relkinds)
-	if err != nil {
-		t.Fatalf("ListObjects failed: %v", err)
-	}
+	res, matched, err := pgxspecial.ExecuteSpecialCommand(ctx, db, "\\dt test_list_*")
+	require.NoError(t, err)
+	require.True(t, matched)
 	result := RequiresRowResult(t, res)
 
 	defer result.Rows.Close()
