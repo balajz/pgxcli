@@ -12,6 +12,7 @@ import (
 	"github.com/balajz/pgxcli/internal/perrors"
 	"github.com/balajz/pgxcli/pgxspecial"
 	compDB "github.com/balajz/pgxls/pkg/database"
+	"github.com/jackc/pgx/v5"
 )
 
 const nilPlaceholder = "(nil)"
@@ -48,7 +49,18 @@ func (c *Client) Connect(ctx context.Context, connector Connector) error {
 	return nil
 }
 
-// ExecuteSpecial executes a pgxspecial command (for example: \q, \c, \conninfo).
+// Query runs a catalog query on the foreground session. The caller closes the rows.
+func (c *Client) Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error) {
+	if c.executor == nil {
+		return nil, ErrConnectionNotEstablished
+	}
+	if err := c.executor.ensureConn(ctx); err != nil {
+		return nil, err
+	}
+	return c.executor.conn.Query(ctx, sql, args...)
+}
+
+// ExecuteSpecial executes a pgxspecial command (for example: \c and \conninfo).
 func (c *Client) ExecuteSpecial(ctx context.Context, command string) (pgxspecial.SpecialCommandResult, bool, error) {
 	return c.executor.executeSpecial(ctx, command)
 }

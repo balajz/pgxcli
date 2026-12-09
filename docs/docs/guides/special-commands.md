@@ -44,7 +44,7 @@ You are connected to database "mydb" as user "postgres" on Host "localhost" at p
 
 ## Catalog Commands
 
-These come from the [pgxspecial](https://github.com/balajz/pgxspecial) library and work like their `psql` equivalents. pgxcli provides **autocompletion** for these meta commands to help you discover them quickly:
+Press Tab to discover catalog commands, or enter `\?` to see their usage.
 
 | Command | Description |
 |---------|-------------|
@@ -57,7 +57,8 @@ These come from the [pgxspecial](https://github.com/balajz/pgxspecial) library a
 | `\l` | List all databases |
 | `\dn` | List schemas |
 | `\du` | List roles |
-| `\dx` | List installed extensions |
+| `\dx [pattern]` | List installed extensions |
+| `\dx+ [extension]` | List the objects in each installed extension, or specify an exact extension name |
 
 :::tip
 Commands with `[pattern]` accept an optional filter. For example, `\dt public.*` lists only tables in the `public` schema.

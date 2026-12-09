@@ -3,52 +3,62 @@ package app
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/balajz/pgxcli/internal/app/renderer"
 	"github.com/balajz/pgxcli/internal/app/ui"
 	"github.com/balajz/pgxcli/internal/commands"
+	"github.com/balajz/pgxcli/internal/pgcatalog"
 	"github.com/balajz/pgxcli/pgxspecial"
 )
 
-func newCommandCatalog() (*commands.Catalog, error) {
+func newCommandCatalog(db pgcatalog.Queryer) (*commands.Catalog, error) {
 	var catalog *commands.Catalog
 	definitions := []commands.Definition{
 		{
 			Name: "\\?", Usage: "\\?", Description: "Show available backslash commands.",
-			Run: func(args string) (commands.Result, error) {
-				if args != "" {
+			Run: func(_ context.Context, input commands.Invocation) (commands.Result, error) {
+				if input.Arguments != "" {
 					return commands.Result{}, fmt.Errorf("usage: \\?")
 				}
-				return commands.Result{Text: catalog.Help()}, nil
+				return commands.Result{Sections: []commands.Section{{Text: catalog.Help()}}}, nil
 			},
 		},
 		{
 			Name: "\\q", Usage: "\\q", Description: "Quit pgxcli.",
 			Aliases: []string{"\\quit", "\\exit"}, FoldCase: true, AllowPlus: true,
-			Run: func(string) (commands.Result, error) {
+			Run: func(context.Context, commands.Invocation) (commands.Result, error) {
 				return commands.Result{Action: commands.Quit}, nil
 			},
 		},
 		{
 			Name: "\\cd", Usage: "\\cd [directory]", Description: "Change the current working directory.",
 			CompleteArguments: completeDirectory,
-			Run: func(args string) (commands.Result, error) {
-				return commands.Result{}, changeWorkingDirectory(args)
+			Run: func(_ context.Context, input commands.Invocation) (commands.Result, error) {
+				return commands.Result{}, changeWorkingDirectory(input.Arguments)
 			},
 		},
 		{
 			Name: "\\clear", Usage: "\\clear", Description: "Clear the terminal screen.",
-			Run: func(args string) (commands.Result, error) {
-				if args != "" {
+			Run: func(_ context.Context, input commands.Invocation) (commands.Result, error) {
+				if input.Arguments != "" {
 					return commands.Result{}, fmt.Errorf("usage: \\clear")
 				}
 				return commands.Result{Action: commands.Clear}, nil
 			},
 		},
 	}
+	catalogCommands := commands.CatalogDefinitions(db)
+	definitions = append(definitions, catalogCommands...)
 	for _, legacy := range pgxspecial.Definitions() {
 		if !strings.HasPrefix(legacy.Cmd, "\\") {
+			continue
+		}
+		// PGX Special retains its public registrations for migrated commands.
+		if slices.ContainsFunc(catalogCommands, func(def commands.Definition) bool { return def.Name == legacy.Cmd }) {
 			continue
 		}
 		definitions = append(definitions, commands.Definition{
@@ -87,26 +97,38 @@ func (p *pgxCLI) executeMeta(ctx context.Context, input string) tea.Msg {
 		return p.runMeta(ctx, legacyInput)
 	}
 
-	result, err := definition.Run(args)
+	start := time.Now()
+	result, err := definition.Run(ctx, commands.Invocation{Arguments: args, Verbose: verbose})
 	if err != nil {
 		return p.commandError(fmt.Errorf("%s: %w", definition.Name, err))
 	}
-	return p.presentCommand(result)
+	var timing string
+	if definition.ShowTiming {
+		timing = formatCommandTime(time.Since(start))
+	}
+	return p.presentCommand(result, timing)
 }
 
 func (p *pgxCLI) commandError(err error) tea.Msg {
 	return ui.ExecCmdMsg{Cmd: p.withPrompt(p.printError(err))}
 }
 
-func (p *pgxCLI) presentCommand(result commands.Result) tea.Msg {
+func (p *pgxCLI) presentCommand(result commands.Result, timing string) tea.Msg {
 	switch result.Action {
 	case commands.Quit:
 		return ui.QuitRequestMsg{}
 	case commands.Clear:
 		return ui.ExecCmdMsg{Cmd: p.withPrompt(tea.ClearScreen)}
 	}
-	if result.Text != "" {
-		return ui.ExecCmdMsg{Cmd: p.withPrompt(p.printViaPager(result.Text))}
+	if len(result.Sections) == 0 {
+		return p.nextPrompt()()
 	}
-	return p.nextPrompt()()
+	output, err := renderer.CommandOutput(result.Sections, p.config)
+	if err != nil {
+		return p.commandError(err)
+	}
+	if timing != "" {
+		output = strings.TrimRight(output, "\n") + "\n" + timing
+	}
+	return ui.ExecCmdMsg{Cmd: p.withPrompt(p.printViaPager(strings.TrimRight(output, "\n")))}
 }

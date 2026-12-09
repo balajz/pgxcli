@@ -167,50 +167,6 @@ func TestDescribeTableResult(t *testing.T) {
 	}
 }
 
-func TestExtensionVerboseResult(t *testing.T) {
-	t.Parallel()
-
-	testCases := []struct {
-		name         string
-		result       pgxspecial.SpecialCommandResult
-		wantContains []string
-		wantErr      string
-	}{
-		{
-			name: "renders extension verbose sections",
-			result: pgxspecial.ExtensionVerboseListResult{
-				Results: []pgxspecial.ExtensionVerboseResult{{
-					Name:        "pgcrypto",
-					Description: []string{"cryptographic functions"},
-				}},
-			},
-			wantContains: []string{"Object Description", "cryptographic functions", "pgcrypto"},
-		},
-		{
-			name:    "rejects unsupported type",
-			result:  testRowsResult{},
-			wantErr: "invalid extension verbose result type",
-		},
-	}
-
-	for _, tc := range testCases {
-		tc := tc
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			got, err := ExtensionVerboseResult(tc.result, &config.Config{})
-			if tc.wantErr != "" {
-				require.Error(t, err)
-				assert.ErrorContains(t, err, tc.wantErr)
-				return
-			}
-
-			require.NoError(t, err)
-			assertContainsFold(t, got, tc.wantContains...)
-		})
-	}
-}
-
 func TestRenderTableFooter(t *testing.T) {
 	t.Parallel()
 

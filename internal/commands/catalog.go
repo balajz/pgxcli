@@ -2,6 +2,7 @@
 package commands
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"sort"
@@ -9,17 +10,10 @@ import (
 	"unicode"
 )
 
-type Action int
-
-const (
-	Continue Action = iota
-	Quit
-	Clear
-)
-
-type Result struct {
-	Text   string
-	Action Action
+// Invocation is the parsed input to a command.
+type Invocation struct {
+	Arguments string
+	Verbose   bool
 }
 
 type Definition struct {
@@ -27,9 +21,10 @@ type Definition struct {
 	Aliases                  []string
 	FoldCase                 bool
 	AllowPlus                bool
+	ShowTiming               bool
 	CompleteArguments        func(prefix string, limit int) (words, descriptions []string)
 	// Run is nil for commands dispatched through the legacy PGX Special adapter.
-	Run func(arguments string) (Result, error)
+	Run func(context.Context, Invocation) (Result, error)
 }
 
 type Catalog struct {

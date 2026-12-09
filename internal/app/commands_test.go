@@ -25,13 +25,14 @@ func (r *outputRecorder) ShouldUsePager(output string) bool {
 
 func newTestCLI(t *testing.T) *pgxCLI {
 	t.Helper()
-	catalog, err := newCommandCatalog()
-	require.NoError(t, err)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	client := database.New(logger)
+	catalog, err := newCommandCatalog(client)
+	require.NoError(t, err)
 	return &pgxCLI{
 		commands: catalog,
 		logger:   logger,
-		client:   database.New(logger),
+		client:   client,
 		config:   &config.Config{},
 		Printer:  &outputRecorder{},
 	}
@@ -53,7 +54,7 @@ func TestHelpListsLocalAndLegacyCommands(t *testing.T) {
 	assert.IsType(t, ui.ExecCmdMsg{}, cli.execute(t.Context(), "\\?")())
 
 	output := cli.Printer.(*outputRecorder).output
-	for _, entry := range []string{"\\?", "\\q", "\\exit", "\\quit", "\\clear", "\\cd [directory]", "\\dt[+] [pattern]", "\\dx[+] [pattern]"} {
+	for _, entry := range []string{"\\?", "\\q", "\\exit", "\\quit", "\\clear", "\\cd [directory]", "\\dt[+] [pattern]", "\\dx [pattern]", "\\dx+ [extension]"} {
 		assert.Contains(t, output, entry)
 	}
 	assert.NotContains(t, output, "DESCRIBE [pattern]")

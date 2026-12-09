@@ -32,7 +32,7 @@ func (p *pgxCLI) runMeta(ctx context.Context, query string) tea.Msg {
 }
 
 func (p *pgxCLI) handleSpecialCommand(ctx context.Context, res pgxspecial.SpecialCommandResult, client *database.Client, execTime time.Duration) tea.Cmd {
-	timingInfo := fmt.Sprintf("Time %.3fs", execTime.Seconds())
+	timingInfo := formatCommandTime(execTime)
 
 	switch msg := res.(type) {
 
@@ -91,14 +91,14 @@ func (p *pgxCLI) handleSpecialCommand(ctx context.Context, res pgxspecial.Specia
 		}
 		return p.withPrompt(p.printViaPager(tables + timingInfo))
 
-	case pgxspecial.ExtensionVerboseListResult:
-		tables, err := renderer.ExtensionVerboseResult(res, p.config)
-		if err != nil {
-			return p.withPrompt(p.printError(err))
-		}
-		return p.withPrompt(p.printViaPager(tables + timingInfo))
+	case nil:
+		return p.nextPrompt()
 
 	default:
-		return p.nextPrompt()
+		return p.withPrompt(p.printError(fmt.Errorf("unsupported legacy command result: %T", res)))
 	}
+}
+
+func formatCommandTime(elapsed time.Duration) string {
+	return fmt.Sprintf("Time %.3fs", elapsed.Seconds())
 }

@@ -101,37 +101,6 @@ func DescribeTableResult(result pgxspecial.SpecialCommandResult, c *config.Confi
 	return strings.Join(out, "\n"), nil
 }
 
-// ExtensionVerboseResult renders each verbose extension result.
-func ExtensionVerboseResult(result pgxspecial.SpecialCommandResult, c *config.Config) (string, error) {
-	extResult, ok := result.(pgxspecial.ExtensionVerboseListResult)
-	if !ok {
-		return "", fmt.Errorf("invalid extension verbose result type")
-	}
-	out := make([]string, 0, len(extResult.Results))
-
-	for _, ext := range extResult.Results {
-		rendered, err := renderExtensionVerbose(ext, c)
-		if err != nil {
-			return "", err
-		}
-		out = append(out, rendered)
-	}
-	return strings.Join(out, "\n"), nil
-}
-
-func renderExtensionVerbose(ext pgxspecial.ExtensionVerboseResult, c *config.Config) (string, error) {
-	rows := make([][]any, 0, len(ext.Description))
-	for _, objDesc := range ext.Description {
-		rows = append(rows, []any{objDesc})
-	}
-
-	return renderData(staticData{
-		columns: []string{"Object Description"},
-		rows:    rows,
-		caption: ext.Name,
-	}, c)
-}
-
 func renderTableDescription(result pgxspecial.DescribeTableResult, c *config.Config) (string, error) {
 	rows := make([][]any, 0, len(result.Data))
 	for _, values := range result.Data {
