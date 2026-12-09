@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        go-version: ["1.26.4"]
+        go-version: ["1.26.7"]
         os: [ubuntu-24.04, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     env:
@@ -58,7 +58,7 @@ jobs:
       strategy:
         fail-fast: false
         matrix:
-          go-version: ["1.26.4"] 
+          go-version: ["1.26.7"]
           platform:
             - os: ubuntu-24.04
               arch: amd64
