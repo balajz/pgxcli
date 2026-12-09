@@ -3,11 +3,12 @@ package app
 import (
 	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/balajz/bubbline"
 	"github.com/balajz/bubbline/computil"
 	"github.com/balajz/bubbline/editline"
-	"github.com/balajz/pgxcli/pgxspecial"
+	"github.com/balajz/pgxcli/internal/commands"
 	"github.com/balajz/pgxls/pkg/engine"
 	"github.com/balajz/pgxls/pkg/types"
 )
@@ -28,17 +29,12 @@ func (p *pgxCLI) getCompletions() bubbline.AutoCompleteFn {
 	compEngine := engine.NewCompleter(p.compWorker.Cache())
 
 	return func(v [][]rune, line, col int) (msg string, comps bubbline.Completions) {
-		// Complete \cd paths before handing the input to the SQL completer.
-		if comps, handled := completeChangeDirectory(v, line, col, maxCompletions); handled {
+		if comps, handled := completeMetaCommand(p.commands, v, line, col, maxCompletions); handled {
 			return "", comps
 		}
 
 		sql, _ := computil.Flatten(v, line, col)
 		word, wstart, wend := computil.FindWord(v, line, col)
-
-		if strings.HasPrefix(word, "\\") && strings.Index(sql, "\\") == 0 {
-			return completeMetaCommand(word, col, wstart, wend, maxCompletions)
-		}
 
 		compEngine.DBCache = p.compWorker.Cache()
 
@@ -105,33 +101,45 @@ func (p *pgxCLI) getCompletions() bubbline.AutoCompleteFn {
 	}
 }
 
-func completeMetaCommand(s string, col, wStart, wEnd, limit int) (string, bubbline.Completions) {
-	cmds := pgxspecial.Export()
-	cmds = append(cmds, pgxspecial.New(`\cd`, `\cd [directory]`, "Change the current working directory."))
-
-	var matches struct {
-		cmds []string
-		desc []string
+func completeMetaCommand(catalog *commands.Catalog, input [][]rune, line, col, limit int) (bubbline.Completions, bool) {
+	if len(input) != 1 || line != 0 || col <= 0 || col > len(input[0]) {
+		return nil, false
+	}
+	current := input[0]
+	name, _ := commands.Split(string(current))
+	if !strings.HasPrefix(name, "\\") {
+		return nil, false
 	}
 
-	for _, cmd := range cmds {
-		if strings.HasPrefix(cmd.Cmd, s) {
-			matches.cmds = append(matches.cmds, cmd.Cmd)
-			matches.desc = append(matches.desc, cmd.Description)
+	nameEnd := len([]rune(name))
+	if col <= nameEnd {
+		names, descriptions := catalog.Complete(string(current[:col]), limit)
+		if len(names) == 0 {
+			return nil, true
 		}
-
-		if len(matches.cmds) >= limit {
-			break
-		}
+		return editline.SimpleWordsCompletionWithDescriptions(
+			names, descriptions, "commands", col, 0, nameEnd,
+		), true
 	}
 
-	if len(matches.cmds) == 0 {
-		return "", nil
+	def, ok := catalog.Lookup(name)
+	if !ok || def.CompleteArguments == nil {
+		return nil, true
 	}
-
-	return "", editline.SimpleWordsCompletionWithDescriptions(
-		matches.cmds, matches.desc, "commands", col, wStart, wEnd,
-	)
+	start := nameEnd
+	for start < len(current) && unicode.IsSpace(current[start]) {
+		start++
+	}
+	if col < start {
+		return nil, true
+	}
+	words, descriptions := def.CompleteArguments(string(current[start:col]), limit)
+	if len(words) == 0 {
+		return nil, true
+	}
+	return editline.SimpleWordsCompletionWithDescriptions(
+		words, descriptions, "arguments", col, start, len(current),
+	), true
 }
 
 // https://github.com/cockroachdb/cockroach/blob/refs/heads/master/pkg/cli/clisqlshell/complete.go

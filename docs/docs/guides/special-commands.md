@@ -5,7 +5,7 @@ keywords: [psql backslash commands, list tables postgres, describe table postgre
 sidebar_position: 5
 ---
 
-pgxcli supports PostgreSQL-style backslash commands. Type them directly at the prompt.
+pgxcli supports PostgreSQL-style backslash commands. Type them directly at the prompt. Enter `\?` to list available commands and aliases, or press Tab after typing a backslash command prefix.
 
 ---
 
@@ -87,7 +87,7 @@ These are pgxcli-specific:
 
 | Command | Description |
 |---------|-------------|
-| `\clear`, `/clear` | ~~Clear the terminal screen~~ (**Currently disabled**, will be fixed in an upcoming update) |
+| `\\clear` | Clear the terminal screen |
 
 ---
 

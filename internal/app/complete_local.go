@@ -5,36 +5,17 @@ import (
 	"path/filepath"
 	"strings"
 	"unicode"
-
-	"github.com/balajz/bubbline"
-	"github.com/balajz/bubbline/editline"
 )
 
-func completeChangeDirectory(input [][]rune, line, column, limit int) (bubbline.Completions, bool) {
-	currentLine, argumentStart, handled := changeDirectoryArgumentBounds(input, line, column)
-	if !handled {
-		return nil, false
-	}
-	if column < argumentStart {
-		return nil, true
-	}
-
-	prefix, quote := directoryCompletionPrefix(string(currentLine[argumentStart:column]))
+func completeDirectory(raw string, limit int) (words, descriptions []string) {
+	prefix, quote := directoryCompletionPrefix(raw)
 	// Keep ~ in the input and append a separator so later completion reads its home directory.
 	if prefix == "~" {
 		candidate, ok := quoteCompletionPath("~"+string(os.PathSeparator), quote)
 		if !ok {
-			return nil, true
+			return nil, nil
 		}
-
-		return editline.SimpleWordsCompletionWithDescriptions(
-			[]string{candidate},
-			[]string{"home directory"},
-			"directories",
-			column,
-			argumentStart,
-			len(currentLine),
-		), true
+		return []string{candidate}, []string{"home directory"}
 	}
 
 	directoryPrefix, namePrefix := filepath.Split(prefix)
@@ -46,52 +27,13 @@ func completeChangeDirectory(input [][]rune, line, column, limit int) (bubbline.
 	// Read from the expanded path but preserve ~ in the replacement.
 	expandedDirectory, err := expandHomeDirectory(searchDirectory)
 	if err != nil {
-		return nil, true
+		return nil, nil
 	}
 	entries, err := os.ReadDir(expandedDirectory)
 	if err != nil {
-		return nil, true
+		return nil, nil
 	}
-
-	words, descriptions := matchingDirectories(
-		entries,
-		expandedDirectory,
-		directoryPrefix,
-		namePrefix,
-		quote,
-		limit,
-	)
-
-	return editline.SimpleWordsCompletionWithDescriptions(
-		words,
-		descriptions,
-		"directories",
-		column,
-		argumentStart,
-		len(currentLine),
-	), true
-}
-
-// Complete only a single-line \cd with an argument; bare \cd stays with meta-command completion.
-func changeDirectoryArgumentBounds(input [][]rune, line, column int) ([]rune, int, bool) {
-	if len(input) != 1 || line != 0 || column < 0 || column > len(input[0]) {
-		return nil, 0, false
-	}
-
-	currentLine := input[0]
-	command := []rune(`\cd`)
-	if len(currentLine) <= len(command) || string(currentLine[:len(command)]) != string(command) {
-		return nil, 0, false
-	}
-	if !unicode.IsSpace(currentLine[len(command)]) || column <= len(command) {
-		return nil, 0, false
-	}
-
-	argumentStart := len(command)
-	for argumentStart < len(currentLine) && unicode.IsSpace(currentLine[argumentStart]) {
-		argumentStart++
-	}
-	return currentLine, argumentStart, true
+	return matchingDirectories(entries, expandedDirectory, directoryPrefix, namePrefix, quote, limit)
 }
 
 func matchingDirectories(

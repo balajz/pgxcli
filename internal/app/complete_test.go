@@ -14,7 +14,8 @@ import (
 func TestCompleteMetaCommandIncludesChangeDirectory(t *testing.T) {
 	t.Parallel()
 
-	_, completions := completeMetaCommand(`\c`, 2, 0, 2, maxCompletions)
+	completions, handled := completeMetaAtEnd(t, `\c`)
+	require.True(t, handled)
 	require.NotNil(t, completions)
 	assert.Contains(t, completionReplacements(completions), `\cd`)
 }
@@ -37,49 +38,49 @@ func TestCompleteChangeDirectory(t *testing.T) {
 	t.Setenv("USERPROFILE", root)
 
 	t.Run("relative path", func(t *testing.T) {
-		completions, handled := completeDirectoryAtEnd(`\cd al`)
+		completions, handled := completeMetaAtEnd(t, `\cd al`)
 		require.True(t, handled)
 		require.NotNil(t, completions)
 		assert.Equal(t, []string{"alpha" + string(os.PathSeparator)}, completionReplacements(completions))
 	})
 
 	t.Run("nested path", func(t *testing.T) {
-		completions, handled := completeDirectoryAtEnd(`\cd alpha/n`)
+		completions, handled := completeMetaAtEnd(t, `\cd alpha/n`)
 		require.True(t, handled)
 		require.NotNil(t, completions)
 		assert.Equal(t, []string{"alpha/nested/"}, completionReplacements(completions))
 	})
 
 	t.Run("tilde path", func(t *testing.T) {
-		completions, handled := completeDirectoryAtEnd(`\cd ~/al`)
+		completions, handled := completeMetaAtEnd(t, `\cd ~/al`)
 		require.True(t, handled)
 		require.NotNil(t, completions)
 		assert.Equal(t, []string{"~/alpha/"}, completionReplacements(completions))
 	})
 
 	t.Run("tilde root", func(t *testing.T) {
-		completions, handled := completeDirectoryAtEnd(`\cd ~`)
+		completions, handled := completeMetaAtEnd(t, `\cd ~`)
 		require.True(t, handled)
 		require.NotNil(t, completions)
 		assert.Equal(t, []string{"~" + string(os.PathSeparator)}, completionReplacements(completions))
 	})
 
 	t.Run("quoted path", func(t *testing.T) {
-		completions, handled := completeDirectoryAtEnd(`\cd "two`)
+		completions, handled := completeMetaAtEnd(t, `\cd "two`)
 		require.True(t, handled)
 		require.NotNil(t, completions)
 		assert.Equal(t, []string{`"two words` + string(os.PathSeparator) + `"`}, completionReplacements(completions))
 	})
 
 	t.Run("adds quotes when needed", func(t *testing.T) {
-		completions, handled := completeDirectoryAtEnd(`\cd two`)
+		completions, handled := completeMetaAtEnd(t, `\cd two`)
 		require.True(t, handled)
 		require.NotNil(t, completions)
 		assert.Equal(t, []string{`'two words` + string(os.PathSeparator) + `'`}, completionReplacements(completions))
 	})
 
 	t.Run("filters files and hidden directories", func(t *testing.T) {
-		completions, handled := completeDirectoryAtEnd(`\cd `)
+		completions, handled := completeMetaAtEnd(t, `\cd `)
 		require.True(t, handled)
 		require.NotNil(t, completions)
 		replacements := completionReplacements(completions)
@@ -89,14 +90,14 @@ func TestCompleteChangeDirectory(t *testing.T) {
 	})
 
 	t.Run("shows explicitly requested hidden directories", func(t *testing.T) {
-		completions, handled := completeDirectoryAtEnd(`\cd .`)
+		completions, handled := completeMetaAtEnd(t, `\cd .`)
 		require.True(t, handled)
 		require.NotNil(t, completions)
 		assert.Contains(t, completionReplacements(completions), ".hidden"+string(os.PathSeparator))
 	})
 }
 
-func TestCompleteChangeDirectoryIgnoresOtherInput(t *testing.T) {
+func TestCompleteMetaCommandWithoutArgumentCompleter(t *testing.T) {
 	t.Parallel()
 
 	testCases := []string{
@@ -108,14 +109,18 @@ func TestCompleteChangeDirectoryIgnoresOtherInput(t *testing.T) {
 	}
 
 	for _, input := range testCases {
-		completions, handled := completeDirectoryAtEnd(input)
-		assert.False(t, handled, input)
+		completions, handled := completeMetaAtEnd(t, input)
+		assert.Equal(t, input != "select 1", handled, input)
 		assert.Nil(t, completions, input)
 	}
 }
 
-func completeDirectoryAtEnd(input string) (bubbline.Completions, bool) {
-	return completeChangeDirectory(
+func completeMetaAtEnd(t *testing.T, input string) (bubbline.Completions, bool) {
+	t.Helper()
+	catalog, err := newCommandCatalog()
+	require.NoError(t, err)
+	return completeMetaCommand(
+		catalog,
 		[][]rune{[]rune(input)},
 		0,
 		utf8.RuneCountInString(input),

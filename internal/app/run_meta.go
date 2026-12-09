@@ -16,30 +16,25 @@ import (
 	"github.com/balajz/pgxcli/pgxspecial"
 )
 
-func (p *pgxCLI) runMeta(ctx context.Context, query string) (tea.Msg, bool) {
+func (p *pgxCLI) runMeta(ctx context.Context, query string) tea.Msg {
 	start := time.Now()
 	res, okay, err := p.client.ExecuteSpecial(ctx, query)
 	if err != nil {
 		p.logger.Error("error executing special command", "error", err)
-		return ui.ExecCmdMsg{Cmd: p.withPrompt(p.printError(err))}, true
+		return p.commandError(err)
 	}
-	if okay {
-		execTime := time.Since(start)
-		p.logger.Debug("special command executed", "result_type", fmt.Sprintf("%T", res))
-		return ui.ExecCmdMsg{Cmd: p.handleSpecialCommand(ctx, res, p.client, execTime)}, true
+	if !okay {
+		return p.commandError(fmt.Errorf("unknown command: %s", query))
 	}
-	return nil, false
+	execTime := time.Since(start)
+	p.logger.Debug("special command executed", "result_type", fmt.Sprintf("%T", res))
+	return ui.ExecCmdMsg{Cmd: p.handleSpecialCommand(ctx, res, p.client, execTime)}
 }
 
 func (p *pgxCLI) handleSpecialCommand(ctx context.Context, res pgxspecial.SpecialCommandResult, client *database.Client, execTime time.Duration) tea.Cmd {
 	timingInfo := fmt.Sprintf("Time %.3fs", execTime.Seconds())
 
 	switch msg := res.(type) {
-
-	case database.ExitAction:
-		return func() tea.Msg {
-			return ui.QuitRequestMsg{}
-		}
 
 	case database.ChangeDbAction:
 		if msg.Name != "" {
