@@ -11,6 +11,7 @@ import (
 	"github.com/alecthomas/chroma/v2/quick"
 	"github.com/balajz/bubbline/editline"
 	"github.com/balajz/bubbline/history"
+	"github.com/balajz/pgxcli/internal/parser"
 	"github.com/balajz/pgxcli/internal/perrors"
 	"github.com/muesli/termenv"
 )
@@ -137,17 +138,7 @@ func applyEditlineConfig(el *editline.Model, historyFile string, style string) e
 			}
 			sb.WriteString(string(rline))
 		}
-		input := strings.TrimSpace(sb.String())
-
-		if input == "" {
-			return true
-		}
-
-		if strings.HasPrefix(input, "\\") {
-			return true
-		}
-
-		return strings.HasSuffix(input, ";")
+		return parser.ParseInput(sb.String()).Complete
 	}
 
 	entries, err := history.LoadHistory(historyFile)

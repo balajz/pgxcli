@@ -27,15 +27,9 @@ func newTestCLI(t *testing.T) *pgxCLI {
 	t.Helper()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	client := database.New(logger)
-	catalog, err := newCommandCatalog(client)
+	app, err := New(&config.Config{}, &outputRecorder{}, logger, client, "test")
 	require.NoError(t, err)
-	return &pgxCLI{
-		commands: catalog,
-		logger:   logger,
-		client:   client,
-		config:   &config.Config{},
-		Printer:  &outputRecorder{},
-	}
+	return app.(*pgxCLI)
 }
 
 func TestCommandDispatchWithoutConnection(t *testing.T) {
@@ -58,4 +52,17 @@ func TestHelpListsLocalAndLegacyCommands(t *testing.T) {
 		assert.Contains(t, output, entry)
 	}
 	assert.NotContains(t, output, "DESCRIBE [pattern]")
+}
+
+func TestQueryBufferPrintAndReset(t *testing.T) {
+	cli := newTestCLI(t)
+	recorder := cli.Printer.(*outputRecorder)
+	cli.execute(t.Context(), "SELECT 42\n\\p")()
+	assert.Equal(t, "SELECT 42", recorder.output)
+	assert.Equal(t, "SELECT 42", cli.nextPrompt()().(ui.ReadyMsg).PendingSQL)
+
+	ready := cli.execute(t.Context(), "SELECT 42\n\\r")()
+	assert.Equal(t, ui.ReadyMsg{Prefix: cli.client.ParsePrompt(cli.config.Main.Prompt)}, ready)
+	cli.execute(t.Context(), "\\p")()
+	assert.Contains(t, recorder.output, "buffer is empty")
 }

@@ -9,6 +9,7 @@ import (
 	"github.com/balajz/bubbline/computil"
 	"github.com/balajz/bubbline/editline"
 	"github.com/balajz/pgxcli/internal/commands"
+	"github.com/balajz/pgxcli/internal/parser"
 	"github.com/balajz/pgxls/pkg/engine"
 	"github.com/balajz/pgxls/pkg/types"
 )
@@ -91,23 +92,19 @@ func (p *pgxCLI) getCompletions() bubbline.AutoCompleteFn {
 }
 
 func completeMetaCommand(catalog *commands.Catalog, input [][]rune, line, col, limit int) (bubbline.Completions, bool) {
-	if len(input) != 1 || line != 0 || col <= 0 || col > len(input[0]) {
+	current, meta, commandStart := currentMetaCommand(input, line, col)
+	if meta == "" {
 		return nil, false
 	}
-	current := input[0]
-	name, _ := commands.Split(string(current))
-	if !strings.HasPrefix(name, "\\") {
-		return nil, false
-	}
-
-	nameEnd := len([]rune(name))
+	name, _ := commands.Split(meta)
+	nameEnd := commandStart + len([]rune(name))
 	if col <= nameEnd {
-		names, descriptions := catalog.Complete(string(current[:col]), limit)
+		names, descriptions := catalog.Complete(string(current[commandStart:col]), limit)
 		if len(names) == 0 {
 			return nil, true
 		}
 		return editline.SimpleWordsCompletionWithDescriptions(
-			names, descriptions, "commands", col, 0, nameEnd,
+			names, descriptions, "commands", col, commandStart, nameEnd,
 		), true
 	}
 
@@ -129,6 +126,32 @@ func completeMetaCommand(catalog *commands.Catalog, input [][]rune, line, col, l
 	return editline.SimpleWordsCompletionWithDescriptions(
 		words, descriptions, "arguments", col, start, len(current),
 	), true
+}
+
+func currentMetaCommand(input [][]rune, line, col int) ([]rune, string, int) {
+	if line < 0 || line >= len(input) || col <= 0 || col > len(input[line]) {
+		return nil, "", 0
+	}
+	current := input[line]
+	text := string(current)
+	if !strings.ContainsRune(text, '\\') {
+		return nil, "", 0
+	}
+	var throughLine strings.Builder
+	for _, preceding := range input[:line] {
+		throughLine.WriteString(string(preceding))
+		throughLine.WriteByte('\n')
+	}
+	throughLine.WriteString(text)
+	meta := parser.ParseInput(throughLine.String()).Meta
+	if meta == "" || strings.ContainsAny(meta, "\r\n") {
+		return nil, "", 0
+	}
+	commandStart := len([]rune(strings.TrimRightFunc(text, unicode.IsSpace))) - len([]rune(meta))
+	if col <= commandStart {
+		return nil, "", 0
+	}
+	return current, meta, commandStart
 }
 
 // https://github.com/cockroachdb/cockroach/blob/refs/heads/master/pkg/cli/clisqlshell/complete.go

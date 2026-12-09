@@ -117,8 +117,7 @@ func TestCompleteMetaCommandWithoutArgumentCompleter(t *testing.T) {
 
 func completeMetaAtEnd(t *testing.T, input string) (bubbline.Completions, bool) {
 	t.Helper()
-	catalog, err := newCommandCatalog(nil)
-	require.NoError(t, err)
+	catalog := newTestCLI(t).commands
 	return completeMetaCommand(
 		catalog,
 		[][]rune{[]rune(input)},
@@ -137,4 +136,16 @@ func completionReplacements(completions bubbline.Completions) []string {
 		}
 	}
 	return replacements
+}
+
+func TestCompleteQueryBufferCommandAfterSQL(t *testing.T) {
+	catalog := newTestCLI(t).commands
+	input := [][]rune{[]rune("SELECT 42"), []rune("\\w")}
+	got, handled := completeMetaCommand(catalog, input, 1, 2, maxCompletions)
+	require.True(t, handled)
+	require.Equal(t, []string{"\\watch"}, completionReplacements(got))
+
+	input[0] = []rune("SELECT $$42")
+	_, handled = completeMetaCommand(catalog, input, 1, 2, maxCompletions)
+	require.False(t, handled)
 }

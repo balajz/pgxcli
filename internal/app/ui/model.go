@@ -34,7 +34,7 @@ const (
 )
 
 // ReadyMsg signals the ui that execution is done and it should prompt.
-type ReadyMsg struct{ Prefix string }
+type ReadyMsg struct{ Prefix, PendingSQL string }
 
 // ExecCmdMsg is used to dispatch a batch/sequence of commands.
 type ExecCmdMsg struct{ Cmd tea.Cmd }
@@ -159,6 +159,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.isSpinning = false
 		if msg.Prefix != "" {
 			m.input.SetPrompt(msg.Prefix)
+		}
+		if msg.PendingSQL != "" {
+			return m, m.input.Model.Write(msg.PendingSQL + "\n")
 		}
 		return m, nil
 

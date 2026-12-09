@@ -15,7 +15,7 @@ import (
 	"github.com/balajz/pgxcli/pgxspecial"
 )
 
-func newCommandCatalog(db pgcatalog.Queryer) (*commands.Catalog, error) {
+func newCommandCatalog(db pgcatalog.Queryer, buffer *commands.QueryBuffer) (*commands.Catalog, error) {
 	var catalog *commands.Catalog
 	definitions := []commands.Definition{
 		{
@@ -51,6 +51,7 @@ func newCommandCatalog(db pgcatalog.Queryer) (*commands.Catalog, error) {
 			},
 		},
 	}
+	definitions = append(definitions, commands.QueryBufferDefinitions(buffer)...)
 	catalogCommands := commands.CatalogDefinitions(db)
 	definitions = append(definitions, catalogCommands...)
 	for _, legacy := range pgxspecial.Definitions() {
@@ -74,6 +75,9 @@ func newCommandCatalog(db pgcatalog.Queryer) (*commands.Catalog, error) {
 }
 
 func (p *pgxCLI) executeMeta(ctx context.Context, input string) tea.Msg {
+	if strings.ContainsAny(input, "\r\n") {
+		return p.commandError(fmt.Errorf("submit one backslash command at a time"))
+	}
 	token, args := commands.Split(input)
 	name := strings.TrimSuffix(token, "+")
 	definition, found := p.commands.Lookup(name)
@@ -101,6 +105,12 @@ func (p *pgxCLI) executeMeta(ctx context.Context, input string) tea.Msg {
 	result, err := definition.Run(ctx, commands.Invocation{Arguments: args, Verbose: verbose})
 	if err != nil {
 		return p.commandError(fmt.Errorf("%s: %w", definition.Name, err))
+	}
+	if result.Query != nil {
+		if result.Query.Interval != 0 {
+			return p.runWatch(ctx, *result.Query)
+		}
+		return p.runQuery(ctx, result.Query.SQL)
 	}
 	var timing string
 	if definition.ShowTiming {
