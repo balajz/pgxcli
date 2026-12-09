@@ -9,20 +9,36 @@ import (
 
 // Split splits sql into into a slice of strings each containing one SQL statement.
 func SplitSQLStatements(sql string) []string {
-	l := &sqlLexer{
-		src:     sql,
-		stateFn: rawState,
-	}
-
-	for l.stateFn != nil {
-		l.stateFn = l.stateFn(l)
-	}
-
+	l := scanSQL(sql, false)
 	if len(l.statements) == 0 {
 		l.statements = []string{sql}
 	}
 
 	return l.statements
+}
+
+// Input separates SQL from an optional trailing backslash command.
+type Input struct {
+	SQL, Meta string
+	Complete  bool
+}
+
+// ParseInput recognizes semicolons and backslash commands outside SQL literals and comments.
+func ParseInput(input string) Input {
+	input = strings.TrimSpace(input)
+	l := scanSQL(input, true)
+	if l.metaStart >= 0 {
+		return Input{SQL: strings.TrimSpace(input[:l.metaStart]), Meta: input[l.metaStart:], Complete: true}
+	}
+	return Input{SQL: input, Complete: input == "" || l.terminated}
+}
+
+func scanSQL(input string, interactive bool) *sqlLexer {
+	l := &sqlLexer{src: input, stateFn: rawState, interactive: interactive, metaStart: -1}
+	for l.stateFn != nil {
+		l.stateFn = l.stateFn(l)
+	}
+	return l
 }
 
 type sqlLexer struct {
@@ -32,7 +48,11 @@ type sqlLexer struct {
 	nested  int // multiline comment nesting level.
 	stateFn stateFn
 
-	statements []string
+	interactive bool
+	metaStart   int
+	terminated  bool
+	hasSQL      bool
+	statements  []string
 }
 
 func (l *sqlLexer) addStatement(s string) {
@@ -49,47 +69,74 @@ func rawState(l *sqlLexer) stateFn {
 		r, width := utf8.DecodeRuneInString(l.src[l.pos:])
 		l.pos += width
 
-		switch r {
-		case 'e', 'E':
-			nextRune, width := utf8.DecodeRuneInString(l.src[l.pos:])
-			if nextRune == '\'' {
-				l.pos += width
-				return escapeStringState
-			}
-		case '\'':
-			return singleQuoteState
-		case '"':
-			return doubleQuoteState
-		case '$':
-			tag, ok := readDollarTag(l.src[l.pos:])
-			if ok {
-				l.pos += len(tag) + 1 // tag + "$"
-				return dollarQuoteState(tag)
-			}
-		case ';':
-			l.addStatement(l.src[l.start:l.pos])
-			l.start = l.pos
-			return rawState
-		case '-':
-			nextRune, width := utf8.DecodeRuneInString(l.src[l.pos:])
-			if nextRune == '-' {
-				l.pos += width
-				return oneLineCommentState
-			}
-		case '/':
-			nextRune, width := utf8.DecodeRuneInString(l.src[l.pos:])
-			if nextRune == '*' {
-				l.pos += width
-				return multilineCommentState
-			}
-		case utf8.RuneError:
-			if l.pos-l.start > 0 {
+		if width == 0 {
+			if l.hasSQL {
 				l.addStatement(l.src[l.start:l.pos])
-				l.start = l.pos
 			}
 			return nil
 		}
+		if unicode.IsSpace(r) {
+			continue
+		}
+		next, nextWidth := utf8.DecodeRuneInString(l.src[l.pos:])
+		if r == '-' && next == '-' {
+			l.pos += nextWidth
+			return oneLineCommentState
+		}
+		if r == '/' && next == '*' {
+			l.pos += nextWidth
+			return multilineCommentState
+		}
+		l.terminated = r == ';'
+		l.hasSQL = l.hasSQL || !l.terminated
+
+		switch r {
+		case ';':
+			l.addStatement(l.src[l.start:l.pos])
+			l.start = l.pos
+			l.hasSQL = false
+			return rawState
+		case '\\':
+			if l.interactive {
+				l.metaStart = l.pos - width
+				return nil
+			}
+		}
+		if quoted := l.quotedState(r, next, nextWidth); quoted != nil {
+			return quoted
+		}
 	}
+}
+
+func (l *sqlLexer) quotedState(r, next rune, nextWidth int) stateFn {
+	switch r {
+	case 'e', 'E':
+		if next == '\'' && l.atTokenStart() {
+			l.pos += nextWidth
+			return escapeStringState
+		}
+	case '\'':
+		return singleQuoteState
+	case '"':
+		return doubleQuoteState
+	case '$':
+		if !l.atTokenStart() {
+			return nil
+		}
+		if tag, ok := readDollarTag(l.src[l.pos:]); ok {
+			l.pos += len(tag) + 1
+			return dollarQuoteState(tag)
+		}
+	}
+	return nil
+}
+
+// Both opening markers start with one ASCII byte. They can also be part of
+// an unquoted identifier, in which case they do not open a string.
+func (l *sqlLexer) atTokenStart() bool {
+	previous, _ := utf8.DecodeLastRuneInString(l.src[:l.pos-1])
+	return l.pos == 1 || previous < utf8.RuneSelf &&
+		!unicode.IsLetter(previous) && !unicode.IsDigit(previous) && previous != '_' && previous != '$'
 }
 
 func singleQuoteState(l *sqlLexer) stateFn {
@@ -105,6 +152,9 @@ func singleQuoteState(l *sqlLexer) stateFn {
 			}
 			l.pos += width
 		case utf8.RuneError:
+			if width != 0 {
+				continue
+			}
 			if l.pos-l.start > 0 {
 				l.addStatement(l.src[l.start:l.pos])
 				l.start = l.pos
@@ -127,6 +177,9 @@ func doubleQuoteState(l *sqlLexer) stateFn {
 			}
 			l.pos += width
 		case utf8.RuneError:
+			if width != 0 {
+				continue
+			}
 			if l.pos-l.start > 0 {
 				l.addStatement(l.src[l.start:l.pos])
 				l.start = l.pos
@@ -149,8 +202,10 @@ func dollarQuoteState(openingTag string) func(l *sqlLexer) stateFn {
 					l.pos += len(tag) + 1 // tag + "$"
 					return rawState
 				}
-				l.pos += width
 			case utf8.RuneError:
+				if width != 0 {
+					continue
+				}
 				if l.pos-l.start > 0 {
 					l.addStatement(l.src[l.start:l.pos])
 					l.start = l.pos
@@ -202,6 +257,9 @@ func escapeStringState(l *sqlLexer) stateFn {
 			}
 			l.pos += width
 		case utf8.RuneError:
+			if width != 0 {
+				continue
+			}
 			if l.pos-l.start > 0 {
 				l.addStatement(l.src[l.start:l.pos])
 				l.start = l.pos
@@ -217,13 +275,13 @@ func oneLineCommentState(l *sqlLexer) stateFn {
 		l.pos += width
 
 		switch r {
-		case '\\':
-			_, width = utf8.DecodeRuneInString(l.src[l.pos:])
-			l.pos += width
 		case '\n', '\r':
 			return rawState
 		case utf8.RuneError:
-			if l.pos-l.start > 0 {
+			if width != 0 {
+				continue
+			}
+			if l.hasSQL {
 				l.addStatement(l.src[l.start:l.pos])
 				l.start = l.pos
 			}
@@ -257,6 +315,10 @@ func multilineCommentState(l *sqlLexer) stateFn {
 			l.nested--
 
 		case utf8.RuneError:
+			if width != 0 {
+				continue
+			}
+			l.terminated = false
 			if l.pos-l.start > 0 {
 				l.addStatement(l.src[l.start:l.pos])
 				l.start = l.pos

@@ -30,9 +30,7 @@ StatementsLoop:
 			continue
 		}
 
-		start := time.Now()
-		queryResult, _, err := p.client.ExecuteQuery(ctx, stmt, false)
-		execDuration := time.Since(start)
+		output, err := p.executeStatement(ctx, stmt)
 		if err != nil {
 			p.logger.Error("query execution failed", "error", err)
 			cmds = append(cmds, p.printError(err))
@@ -41,22 +39,23 @@ StatementsLoop:
 			}
 			continue
 		}
-		resultCmd, err := p.handleQueryResult(queryResult, execDuration)
-		if err != nil {
-			p.logger.Error("error handling query result", "error", err)
-			cmds = append(cmds, p.printError(err))
-			if ctx.Err() != nil || p.config.Main.OnError == config.OnErrorStop {
-				break StatementsLoop
-			}
-			continue
-		}
-		cmds = append(cmds, resultCmd)
+		cmds = append(cmds, p.printViaPager(output))
 	}
 
 	return ui.ExecCmdMsg{Cmd: p.withPrompt(cmds...)}
 }
 
-func (p *pgxCLI) handleQueryResult(r database.Rows, execDuration time.Duration) (cmd tea.Cmd, err error) {
+func (p *pgxCLI) executeStatement(ctx context.Context, sql string) (string, error) {
+	p.queryBuffer.Previous = sql
+	start := time.Now()
+	rows, _, err := p.client.ExecuteQuery(ctx, sql, false)
+	if err != nil {
+		return "", err
+	}
+	return p.formatQueryResult(rows, time.Since(start))
+}
+
+func (p *pgxCLI) formatQueryResult(r database.Rows, execDuration time.Duration) (string, error) {
 	var s strings.Builder
 
 	cols := renderer.GetColumnStrings(r, true)
@@ -64,18 +63,18 @@ func (p *pgxCLI) handleQueryResult(r database.Rows, execDuration time.Duration) 
 		rowIter := renderer.NewRowIter(r, true)
 		if err := renderer.TableRender(cols, rowIter, "", &s, &s, p.config); err != nil {
 			r.Close() // Ensure closed on error
-			return nil, err
+			return "", err
 		}
 	}
 
 	// We must close the rows before reading the tag
 	if closeErr := r.Close(); closeErr != nil {
-		return nil, closeErr
+		return "", closeErr
 	}
 
 	tag, err := r.Tag()
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	tagStr := tag.String()
 	if tagStr == "" {
@@ -93,5 +92,5 @@ func (p *pgxCLI) handleQueryResult(r database.Rows, execDuration time.Duration) 
 	timingInfo := fmt.Sprintf("\nTime %.3fs", execDuration.Seconds())
 	output += timingInfo
 
-	return p.printViaPager(output), nil
+	return output, nil
 }

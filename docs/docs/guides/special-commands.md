@@ -66,6 +66,19 @@ Commands with `[pattern]` accept an optional filter. For example, `\dt public.*`
 
 ---
 
+## Query Buffer
+
+Enter SQL without a final semicolon to keep editing. On the next line, enter a buffer command or continue typing SQL.
+
+| Command | Description |
+|---------|-------------|
+| `\g` | Execute the pending query, or repeat the previous statement if the buffer is empty |
+| `\p`, `\print` | Show the pending query and return it to the editor. Show the previous statement if the buffer is empty |
+| `\r`, `\reset` | Clear the pending query |
+| `\watch [seconds] [count=N]` | Repeat one pending or previous statement. The default interval is 2 seconds. Use Ctrl+C to stop |
+
+Backslashes inside SQL strings, identifiers, dollar-quoted bodies, and comments are treated as SQL text. Submit one backslash command at a time. Watch output prints directly to the terminal so you can see each result as it arrives.
+
 ## Change the Working Directory
 
 Use `\cd` to change the working directory used for local paths:

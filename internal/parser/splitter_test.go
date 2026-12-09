@@ -41,3 +41,29 @@ func TestSplitSQLStatements(t *testing.T) {
 		})
 	}
 }
+
+func TestParseInput(t *testing.T) {
+	for _, tc := range []struct {
+		input, meta string
+		complete    bool
+	}{
+		{"SELECT 1\n\\g", "\\g", true},
+		{"SELECT 1 \\p", "\\p", true},
+		{"\\cd 'C:\\Users'", "\\cd 'C:\\Users'", true},
+		{"SELECT 'unfinished;", "", false},
+		{"SELECT 1; -- trailing comment", "", true},
+		{"SELECT 1; /* unfinished", "", false},
+		{"SELECT 1 -- comment \\g", "", false},
+		{"SELECT 1 -- comment \\\n\\g", "\\g", true},
+		{"SELECT 'a\\g';", "", true},
+		{"SELECT $tag$x$\\g\n\\p$tag$;", "", true},
+		{"SELECT $tag$x$\\g\n\\p", "", false},
+		{"SELECT '�';", "", true},
+		{"SELECT column$tag$ FROM t;", "", true},
+	} {
+		got := parser.ParseInput(tc.input)
+		assert.Equal(t, tc.complete, got.Complete, tc.input)
+		assert.Equal(t, tc.meta, got.Meta, tc.input)
+	}
+	assert.Equal(t, []string{"SELECT 1;"}, parser.SplitSQLStatements("SELECT 1; -- trailing comment"))
+}

@@ -8,7 +8,6 @@ import (
 	"context"
 	"log/slog"
 	"os"
-	"strings"
 	"sync"
 
 	tea "charm.land/bubbletea/v2"
@@ -18,6 +17,7 @@ import (
 	"github.com/balajz/pgxcli/internal/commands"
 	"github.com/balajz/pgxcli/internal/config"
 	"github.com/balajz/pgxcli/internal/database"
+	"github.com/balajz/pgxcli/internal/parser"
 	"github.com/balajz/pgxcli/internal/perrors"
 )
 
@@ -40,23 +40,19 @@ type pgxCLI struct {
 	client      *database.Client
 	completions completionCache
 	commands    *commands.Catalog
+	queryBuffer commands.QueryBuffer
 
 	version string
 }
 
 func New(cfg *config.Config, printer cliio.Printer, logger *slog.Logger, client *database.Client, version string) (Application, error) {
-	catalog, err := newCommandCatalog(client)
+	p := &pgxCLI{config: cfg, logger: logger, Printer: printer, client: client, version: version}
+	catalog, err := newCommandCatalog(client, &p.queryBuffer)
 	if err != nil {
 		return nil, err
 	}
-	return &pgxCLI{
-		config:   cfg,
-		logger:   logger,
-		Printer:  printer,
-		client:   client,
-		version:  version,
-		commands: catalog,
-	}, nil
+	p.commands = catalog
+	return p, nil
 }
 
 func (p *pgxCLI) execute(ctx context.Context, query string) tea.Cmd {
@@ -66,11 +62,13 @@ func (p *pgxCLI) execute(ctx context.Context, query string) tea.Cmd {
 		if err := ctx.Err(); err != nil {
 			return p.commandError(err)
 		}
-		if strings.HasPrefix(query, "\\") {
-			return p.executeMeta(ctx, query)
+		input := parser.ParseInput(query)
+		if input.Meta != "" {
+			p.queryBuffer.Pending = input.SQL
+			return p.executeMeta(ctx, input.Meta)
 		}
-
-		return p.runQuery(ctx, query)
+		p.queryBuffer.Pending = ""
+		return p.runQuery(ctx, input.SQL)
 	}
 }
 
@@ -131,8 +129,8 @@ func (p *pgxCLI) printBanner(version string) {
 }
 
 func (p *pgxCLI) nextPrompt() tea.Cmd {
-	prefix := p.client.ParsePrompt(p.config.Main.Prompt)
-	return func() tea.Msg { return ui.ReadyMsg{Prefix: prefix} }
+	ready := ui.ReadyMsg{Prefix: p.client.ParsePrompt(p.config.Main.Prompt), PendingSQL: p.queryBuffer.Pending}
+	return func() tea.Msg { return ready }
 }
 
 func (p *pgxCLI) withPrompt(cmds ...tea.Cmd) tea.Cmd {

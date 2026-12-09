@@ -13,6 +13,7 @@ const (
 type Result struct {
 	Sections []Section
 	Action   Action
+	Query    *QueryRequest
 }
 
 // Section contains text or a table with an optional title and footer.
